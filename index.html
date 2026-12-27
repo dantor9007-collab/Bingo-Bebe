@@ -51,6 +51,8 @@ dialog .btn{color:#2b2a5c;border-color:#2b2a5c}dialog .main{background:#2b2a5c;c
 dialog p{margin-bottom:16px}
 @media(prefers-reduced-motion:no-preference){.now.pop svg{animation:pop .35s ease-out}@keyframes pop{from{transform:scale(.6) rotate(-8deg)}}}
 .solo{display:none}
+#deal .qr{max-width:min(100%,56vh);margin:0 auto 12px}
+#deal .tell{text-align:center;margin-bottom:14px}
 @media print{@page{size:A4;margin:0}body{background:#ffd45e;color:#2b2a5c;-webkit-print-color-adjust:exact;print-color-adjust:exact}main{max-width:none;padding:0}main>*:not(#qrbox),#qrbox h2,#print,#save,#saved{display:none!important}#qrbox{margin:0;height:290mm;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;text-align:center}.solo{display:block;font-size:92px}#qrbox p{font-size:30px;order:3;max-width:600px}.qr{max-width:none;width:480px;margin:0}}
 </style></head><body>
 <main id="guest" hidden>
@@ -61,16 +63,25 @@ dialog p{margin-bottom:16px}
   <div class="row"><button class="btn" id="clear">Borrar marcas</button><button class="btn" id="fresh">Otra tarjeta</button></div>
   <p class="foot"><a href="#sorteo" id="toAdmin">Modo sorteo, solo para quien anuncia</a></p>
 </main>
+<main id="deal" hidden>
+  <div class="top"><h1 id="player"></h1><div class="code">Su código<b id="dealCode"></b></div></div>
+  <div class="qr" id="dealQr"></div>
+  <p class="tell" id="tell" role="status"></p>
+  <button class="btn main big" id="next">Siguiente jugador</button>
+  <div class="row" style="margin-top:10px"><button class="btn" id="back">Ver el anterior</button><button class="btn" id="redeal">Empezar de cero</button></div>
+  <p class="foot"><a href="#sorteo">Ir al sorteo</a></p>
+</main>
 <main id="admin" hidden>
   <div class="top"><h1>Sorteo</h1><div class="code">Han salido<b id="count"></b></div></div>
   <div class="now" id="now" aria-live="polite"></div>
   <button class="btn main big" id="draw">Sacar imagen</button>
   <div class="row" style="margin-top:10px"><button class="btn" id="undo">Deshacer</button><button class="btn" id="voice" aria-pressed="false">Voz: no</button><button class="btn" id="reset">Nueva partida</button></div>
+  <section><h2>Repartir tarjetas</h2><p>Muestra un QR distinto a cada jugador. Ninguna tarjeta se repite.</p><a class="btn" href="#reparto" style="display:flex;align-items:center;justify-content:center;margin-top:10px;text-decoration:none">Repartir con QR</a></section>
   <section><h2>Comprobar un bingo</h2>
     <form id="check"><input id="who" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Código" aria-label="Código de la tarjeta"><button class="btn main">Revisar</button></form>
     <div class="say" id="verdict" role="status" hidden></div><div class="card" id="proof" hidden></div></section>
   <section><h2>Ya salieron</h2><div class="all" id="all"></div></section>
-  <section id="qrbox"><h2>Código para los invitados</h2><h1 class="solo">Bingo de bebé</h1><p>Cada celular que lo escanee recibe su propia tarjeta.</p><div class="qr" id="qr"></div><button class="btn main" id="save" style="width:100%;margin-top:12px">Guardar cartel como imagen</button><button class="btn" id="print" style="width:100%;margin-top:10px">Imprimir</button><p id="saved" role="status"></p></section>
+  <section id="qrbox"><h2>Cartel con un solo QR</h2><h1 class="solo">Bingo de bebé</h1><p>Cada celular que lo escanee recibe una tarjeta al azar. No lo combines con el reparto: aquí sí podría repetirse alguna.</p><div class="qr" id="qr"></div><button class="btn main" id="save" style="width:100%;margin-top:12px">Guardar cartel como imagen</button><button class="btn" id="print" style="width:100%;margin-top:10px">Imprimir</button><p id="saved" role="status"></p></section>
   <p class="foot"><a href="#tarjeta" id="toGuest">Ver mi tarjeta</a></p>
 </main>
 <dialog id="ask"><h2 id="askT"></h2><p id="askP"></p><div class="row"><button class="btn" id="no">Cancelar</button><button class="btn main" id="yes">Sí</button></div></dialog>
@@ -2428,23 +2439,31 @@ const LINES=[...[0,1,2,3].map(y=>[0,1,2,3].map(x=>y*4+x)),...[0,1,2,3].map(x=>[0
 const wins=m=>LINES.filter(l=>l.every(i=>m>>i&1));
 const load=k=>{try{return localStorage.getItem('bingo-'+k)||''}catch{return''}},save=(k,v)=>{try{localStorage.setItem('bingo-'+k,v)}catch{}};
 
-let g={k:'',m:0},a={k:'',n:0},voice=false,mine='';
-const gs=()=>`t-${g.k}-${g.m.toString(16)}`.toLowerCase(),as=()=>`sorteo-${a.k}-${a.n}`.toLowerCase();
-const readG=s=>{const x=/^t-(\w{4})-([0-9a-f]{1,4})$/.exec(s);return x&&okCode(x[1].toUpperCase())?{k:x[1].toUpperCase(),m:parseInt(x[2],16)}:null};
+let g={k:'',m:0,r:false},a={k:'',n:0},d={k:'',n:0},seen=0,voice=false,mine='';
+// La terminación -r marca una tarjeta repartida por el admin: no se puede cambiar por otra
+const gs=()=>`t-${g.k}-${g.m.toString(16)}${g.r?'-r':''}`.toLowerCase(),as=()=>`sorteo-${a.k}-${a.n}`.toLowerCase(),ds=()=>`reparto-${d.k}-${d.n}`.toLowerCase();
+const readG=s=>{const x=/^t-(\w{4})-([0-9a-f]{1,4})(-r)?$/.exec(s);return x&&okCode(x[1].toUpperCase())?{k:x[1].toUpperCase(),m:parseInt(x[2],16),r:!!x[3]}:null};
 const readA=s=>{const x=/^sorteo-(\w{4})-(\d{1,2})$/.exec(s);return x&&okCode(x[1].toUpperCase())&&+x[2]<=items.length?{k:x[1].toUpperCase(),n:+x[2]}:null};
+const readD=s=>{const x=/^reparto-(\w{4})-(\d{1,3})$/.exec(s);return x&&okCode(x[1].toUpperCase())&&+x[2]>0?{k:x[1].toUpperCase(),n:+x[2]}:null};
+// Códigos del reparto: la misma semilla da siempre la misma lista, sin dos tarjetas con los mismos 16 dibujos
+function dealt(seed,n){const codes=[],used=new Set();
+  for(let j=0;codes.length<n;j++){const o=order('reparto'+seed+j),k=[0,1,2,3].map(i=>ABC[(o[i*2]*30+o[i*2+1])%21]).join(''),pics=cardOf(k).sort((x,y)=>x-y).join();
+    if(!used.has(pics)){used.add(pics);codes.push(k)}}
+  return codes}
 // El estado va en la dirección además del almacenamiento, para sobrevivir a una recarga
 const put=(name,s)=>{save(name,s);mine='#'+s;if(location.hash!==mine)location.replace(mine)};
 const cells=(k,m,tag)=>{const w=new Set(wins(m).flat());return cardOf(k).map((x,i)=>`<${tag} class="cell${m>>i&1?' on':''}${w.has(i)?' win':''}" ${tag==='button'?`data-i="${i}" aria-pressed="${!!(m>>i&1)}"`:''}>${pic(x)}${items[x][0]}</${tag}>`).join('')};
 
 function guest(){
-  $('guest').hidden=false;$('admin').hidden=true;put('t',gs());
+  $('guest').hidden=false;$('admin').hidden=$('deal').hidden=true;put('t',gs());
   $('code').textContent=g.k;$('card').innerHTML=cells(g.k,g.m,'button');
   const full=g.m===FULL,line=wins(g.m).length;
+  $('fresh').hidden=$('toAdmin').hidden=g.r;
   $('hint').hidden=!!line;$('bingo').hidden=!line;
   if(line)$('bingo').innerHTML=`<b>${full?'¡Tarjeta llena!':'¡Línea!'}</b>Grita bingo y di tu código: ${g.k}`;
 }
 function admin(pop){
-  $('admin').hidden=false;$('guest').hidden=true;put('sorteo',as());
+  $('admin').hidden=false;$('guest').hidden=$('deal').hidden=true;put('sorteo',as());
   const o=gameOf(a.k),out=new Set(o.slice(0,a.n)),end=a.n===items.length;
   $('count').textContent=`${a.n}/${items.length}`;
   $('now').innerHTML=a.n?pic(o[a.n-1])+`<b>${items[o[a.n-1]][0]}</b>`:pic(7)+'<b>¿Listos?</b>';
@@ -2453,17 +2472,31 @@ function admin(pop){
   $('all').innerHTML=items.map((x,i)=>`<div class="${out.has(i)?'out':''}">${pic(i)}${x[0]}</div>`).join('');
   $('verdict').hidden=$('proof').hidden=true;
 }
+function deal(){
+  $('deal').hidden=false;$('guest').hidden=$('admin').hidden=true;put('reparto',ds());
+  const k=dealt(d.k,seen)[seen-1],old=seen<d.n;
+  $('player').textContent='Jugador '+seen;$('dealCode').textContent=k;
+  $('dealQr').innerHTML=qrSvg(`${location.origin+location.pathname}#t-${k.toLowerCase()}-0-r`);
+  $('tell').textContent=old?`Este QR ya se mostró. Úsalo solo si el jugador ${seen} no alcanzó a escanearlo.`:`Cuando su celular muestre el código ${k}, pasa al siguiente.`;
+  $('back').disabled=seen<2;
+}
 function start(){
   const h=location.hash.slice(1);scrollTo(0,0);
   if(h.startsWith('sorteo')){a=readA(h)||readA(load('sorteo'))||{k:newCode(),n:0};admin()}
-  else{g=readG(h)||readG(load('t'))||{k:newCode(),m:0};guest()}
+  // Manda lo guardado: una pestaña vieja no debe volver a entregar tarjetas
+  else if(h.startsWith('reparto')){d=readD(load('reparto'))||readD(h)||(d.k?d:{k:newCode(),n:1});seen=d.n;deal()}
+  // Escanear otra vez la misma tarjeta conserva sus marcas
+  else{const u=readG(h),o=readG(load('t'));g=u&&o&&u.k===o.k?{...o,r:o.r||u.r}:u||o||{k:newCode(),m:0,r:false};guest()}
 }
 let then=null;
 const ask=(t,q,f)=>{$('askT').textContent=t;$('askP').textContent=q;then=f;$('ask').showModal()};
 $('no').onclick=()=>$('ask').close();$('yes').onclick=()=>{$('ask').close();then()};
 $('card').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const i=b.dataset.i;g.m^=1<<i;guest();$('card').children[i].focus({preventScroll:true})};
 $('clear').onclick=()=>g.m&&ask('¿Borrar tus marcas?','Conservas la misma tarjeta, lista para otra partida.',()=>{g.m=0;guest()});
-$('fresh').onclick=()=>{const f=()=>{g={k:newCode(),m:0};guest()};g.m?ask('¿Cambiar de tarjeta?','Pierdes esta tarjeta y sus marcas.',f):f()};
+$('fresh').onclick=()=>{const f=()=>{g={k:newCode(),m:0,r:false};guest()};g.m?ask('¿Cambiar de tarjeta?','Pierdes esta tarjeta y sus marcas.',f):f()};
+$('next').onclick=()=>{d.n++;seen=d.n;deal();$('next').disabled=true;setTimeout(()=>$('next').disabled=false,700)};
+$('back').onclick=()=>{if(seen>1){seen--;deal()}};
+$('redeal').onclick=()=>ask('¿Empezar el reparto de cero?','Hazlo solo antes de la fiesta. Las tarjetas ya entregadas quedan fuera del nuevo reparto.',()=>{d={k:newCode(),n:1};seen=1;deal()});
 $('draw').onclick=()=>{if(a.n>=items.length)return;a.n++;admin(true);$('draw').disabled=true;setTimeout(()=>$('draw').disabled=a.n>=items.length,700);
   if(voice){const u=new SpeechSynthesisUtterance(items[gameOf(a.k)[a.n-1]][0]);u.lang='es-MX';speechSynthesis.cancel();speechSynthesis.speak(u)}
 };
@@ -2477,7 +2510,8 @@ $('check').onsubmit=ev=>{ev.preventDefault();const k=$('who').value.trim().toUpp
   const left=16-m.toString(2).replace(/0/g,'').length,near=Math.min(...LINES.map(l=>l.filter(i=>!(m>>i&1)).length));
   v.innerHTML=!left?'<b>Tarjeta llena, ¡bingo!</b>Las 16 imágenes ya salieron.':!near?`<b>Línea válida, ¡bingo!</b>Para la tarjeta llena le ${left===1?'falta 1 imagen':`faltan ${left} imágenes`}.`:`<b>Todavía no hay bingo</b>Para una línea le ${near===1?'falta 1 imagen':`faltan ${near} imágenes`}.`;
   $('proof').innerHTML=cells(k,m,'div');$('proof').hidden=false;$('who').blur()};
-{const q=qrcode(0,'M');q.addData(location.origin+location.pathname);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:8,margin:16,scalable:true}).replace(/fill="black"/g,'fill="#2b2a5c"')}
+function qrSvg(t){const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({cellSize:8,margin:16,scalable:true}).replace(/fill="black"/g,'fill="#2b2a5c"')}
+$('qr').innerHTML=qrSvg(location.origin+location.pathname);
 $('print').onclick=()=>print();
 // Cartel A4 como PNG: se comparte si el celular lo permite; si no, se descarga
 $('save').onclick=async()=>{await Promise.all(['800 150px "Baloo 2"','700 52px "Baloo 2"'].map(f=>document.fonts.load(f))).catch(()=>{});
